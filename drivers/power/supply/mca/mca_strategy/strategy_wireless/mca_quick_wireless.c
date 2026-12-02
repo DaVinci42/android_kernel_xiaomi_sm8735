@@ -2911,8 +2911,9 @@ static int mca_wireless_quick_charge_create_voter(
 
 	platform_class_cp_get_chip_vendor(CP_ROLE_MASTER, &info->cp_chip_vendor);
 	if (info->cp_chip_vendor == 0 &&
-	    (platform_class_cp_get_probe_ok(CP_ROLE_MASTER) |
-	     platform_class_cp_get_probe_ok(CP_ROLE_SLAVE))) {
+	    (platform_class_cp_get_probe_ok(CP_ROLE_MASTER) ||
+	     (info->cp_type == MCA_CP_TYPE_PARALLEL &&
+	      platform_class_cp_get_probe_ok(CP_ROLE_SLAVE)))) {
 		mca_log_err("cp is not ready, wait for it\n");
 		return -EPROBE_DEFER;
 	}

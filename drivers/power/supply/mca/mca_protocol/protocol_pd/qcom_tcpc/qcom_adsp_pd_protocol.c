@@ -70,13 +70,24 @@ struct adsp_pd_protocol {
 	struct notifier_block event_nb;
 	struct notifier_block abnormal_nb;
 	int verify_process;
+	int prop_offset;
 };
+
+static inline int adsp_pd_prop_id(void *data, int prop)
+{
+	struct adsp_pd_protocol *pd = data;
+
+	if (pd && pd->prop_offset && prop >= PD_PROP_DATA_ROLE)
+		return prop + pd->prop_offset;
+	return prop;
+}
 
 static int adsp_pd_protocol_get_pps_max_power(unsigned int *max_power,
 					      void *data)
 {
-	return mca_adsp_glink_write_prop(PD_PROP_PPS_MAX_POWER, max_power,
-					 sizeof(*max_power));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_PPS_MAX_POWER), max_power,
+		sizeof(*max_power));
 }
 
 static int adsp_pd_protocol_select_pps_pdo(int volt, int curr, void *data)
@@ -85,14 +96,15 @@ static int adsp_pd_protocol_select_pps_pdo(int volt, int curr, void *data)
 
 	mca_log_info("vbus_mv: %d, ibus_ma: %d\n", volt, curr);
 	val = (curr / 50) | ((volt / 20) << 16);
-	return mca_adsp_glink_write_prop(PD_PROP_SELECT_PPS_PDO, &val,
-					 sizeof(val));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_SELECT_PPS_PDO), &val,
+		sizeof(val));
 }
 
 static int adsp_pd_protocol_get_pps_ptf(int *pps_ptf, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_PPS_PTF, pps_ptf,
-					sizeof(*pps_ptf));
+	return mca_adsp_glink_read_prop(adsp_pd_prop_id(data, PD_PROP_PPS_PTF),
+					pps_ptf, sizeof(*pps_ptf));
 }
 
 static int adsp_pd_protocol_set_fixed_pd_volt(int volt, void *data)
@@ -105,21 +117,24 @@ static int adsp_pd_protocol_set_fixed_pd_volt(int volt, void *data)
 		mca_log_err("pd verify processing, won't set fixed pd volt\n");
 		return 0;
 	}
-	return mca_adsp_glink_write_prop(PD_PROP_FIXED_PD_VOLT, &val,
-					 sizeof(val));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_FIXED_PD_VOLT), &val,
+		sizeof(val));
 }
 
 static int adsp_pd_protocol_set_gear_shift(int gear_shift, void *data)
 {
 	int val = gear_shift;
 
-	return mca_adsp_glink_write_prop(PD_PROP_GEAR_SHIFT, &val, sizeof(val));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_GEAR_SHIFT), &val, sizeof(val));
 }
 
 static int adsp_pd_protocol_get_pps_max_cur(unsigned int *curr, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_PPS_MAX_CUR, curr,
-					sizeof(*curr));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_PPS_MAX_CUR), curr,
+		sizeof(*curr));
 }
 
 static int adsp_pd_protocol_get_pps_status(int *volt, int *curr, void *data)
@@ -127,7 +142,8 @@ static int adsp_pd_protocol_get_pps_status(int *volt, int *curr, void *data)
 	u32 val = 0;
 	int ret;
 
-	ret = mca_adsp_glink_read_prop(PD_PROP_PPS_STATUS, &val, sizeof(val));
+	ret = mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_PPS_STATUS), &val, sizeof(val));
 	if (ret == 0) {
 		*curr = (val & 0xffff) * 50;
 		*volt = (val >> 16) * 20;
@@ -137,16 +153,17 @@ static int adsp_pd_protocol_get_pps_status(int *volt, int *curr, void *data)
 
 static int adsp_pd_protocol_get_pps_apdo_max(unsigned int *apdo_max, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_PPS_APDO_MAX, apdo_max,
-					sizeof(*apdo_max));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_PPS_APDO_MAX), apdo_max,
+		sizeof(*apdo_max));
 }
 
 static int adsp_pd_protocol_get_pdos(struct pd_pdo *pdos, int count, void *data)
 {
 	int ret, i;
 
-	ret = mca_adsp_glink_read_prop(PD_PROP_PDOS, pdos,
-				       count * sizeof(struct pd_pdo));
+	ret = mca_adsp_glink_read_prop(adsp_pd_prop_id(data, PD_PROP_PDOS),
+				       pdos, count * sizeof(struct pd_pdo));
 	if (count > 0 && ret == 0) {
 		for (i = 0; i < count; i++)
 			mca_log_info(
@@ -222,8 +239,8 @@ static int adsp_pd_protocol_set_pd_verifed(int pd_verifed, void *data)
 
 	mca_log_err("set pd_verifed: %d\n", pd_verifed);
 	pd->pd_verifed = pd_verifed;
-	return mca_adsp_glink_write_prop(PD_PROP_PD_VERIFIED, &val,
-					 sizeof(val));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_PD_VERIFIED), &val, sizeof(val));
 }
 
 static int adsp_pd_protocol_get_pd_verifed(int *pd_verifed, void *data)
@@ -237,34 +254,38 @@ static int adsp_pd_protocol_get_pd_verifed(int *pd_verifed, void *data)
 
 static int adsp_pd_protocol_get_typec_mode(int *typec_mode, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_TYPEC_MODE, typec_mode,
-					sizeof(*typec_mode));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_TYPEC_MODE), typec_mode,
+		sizeof(*typec_mode));
 }
 
 static int adsp_pd_protocol_get_typec_cc_orientation(int *cc_orientation,
 						     void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_TYPEC_CC_ORIENT, cc_orientation,
-					sizeof(*cc_orientation));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_TYPEC_CC_ORIENT), cc_orientation,
+		sizeof(*cc_orientation));
 }
 
 static int adsp_pd_protocol_get_adapter_id(unsigned int *adapter_id, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_ADAPTER_ID, adapter_id,
-					sizeof(*adapter_id));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_ADAPTER_ID), adapter_id,
+		sizeof(*adapter_id));
 }
 
 static int adsp_pd_protocol_get_adapter_svid(unsigned int *adapter_svid,
 					     void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_ADAPTER_SVID, adapter_svid,
-					sizeof(*adapter_svid));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_ADAPTER_SVID), adapter_svid,
+		sizeof(*adapter_svid));
 }
 
 static int adsp_pd_protocol_get_has_dp(bool *has_dp, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_HAS_DP, has_dp,
-					sizeof(*has_dp));
+	return mca_adsp_glink_read_prop(adsp_pd_prop_id(data, PD_PROP_HAS_DP),
+					has_dp, sizeof(*has_dp));
 }
 
 static int adsp_pd_protocol_get_data_role(unsigned char *pr, void *data)
@@ -272,7 +293,8 @@ static int adsp_pd_protocol_get_data_role(unsigned char *pr, void *data)
 	u32 val = 1;
 	int ret;
 
-	ret = mca_adsp_glink_read_prop(PD_PROP_DATA_ROLE, &val, sizeof(val));
+	ret = mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_DATA_ROLE), &val, sizeof(val));
 	*pr = (unsigned char)val;
 	mca_log_info("get data_role: %d\n", val & 0xff);
 	return ret;
@@ -287,8 +309,9 @@ static int adsp_pd_protocol_get_current_state(char *current_state, int len,
 	if (len < 0x40)
 		return -1;
 
-	ret = mca_adsp_glink_read_prop(PD_PROP_CURRENT_STATE, &state,
-				       sizeof(state));
+	ret = mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_CURRENT_STATE), &state,
+		sizeof(state));
 	if (ret != 0)
 		return ret;
 
@@ -378,7 +401,8 @@ static int adsp_pd_protocol_request_vdm_cmd(enum uvdm_state cmd,
 		break;
 	}
 
-	return mca_adsp_glink_write_prop(prop, vdm_data, data_len);
+	return mca_adsp_glink_write_prop(adsp_pd_prop_id(data, prop), vdm_data,
+					 data_len);
 }
 
 static int adsp_pd_protocol_get_vdm_cmd(int *cmd,
@@ -390,7 +414,8 @@ static int adsp_pd_protocol_get_vdm_cmd(int *cmd,
 	if (!vdm_data)
 		return -1;
 
-	ret = mca_adsp_glink_read_prop(PD_PROP_VDM_STATE, cmd, sizeof(*cmd));
+	ret = mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_VDM_STATE), cmd, sizeof(*cmd));
 	if (ret != 0)
 		return ret;
 
@@ -430,14 +455,16 @@ static int adsp_pd_protocol_get_vdm_cmd(int *cmd,
 
 static int adsp_pd_protocol_get_cid_status(bool *status, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_CID_STATUS, status,
-					sizeof(*status));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_CID_STATUS), status,
+		sizeof(*status));
 }
 
 static int adsp_pd_protocol_get_otg_plugin_status(bool *status, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_OTG_PLUGIN, status,
-					sizeof(*status));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_OTG_PLUGIN), status,
+		sizeof(*status));
 }
 
 static int adsp_protocol_set_cc_toggle(bool en, void *data)
@@ -445,45 +472,51 @@ static int adsp_protocol_set_cc_toggle(bool en, void *data)
 	u8 val = en;
 
 	mca_log_info("set cc toggle: 0x%2x\n", en & 1);
-	return mca_adsp_glink_write_prop(PD_PROP_CC_TOGGLE, &val, sizeof(val));
+	return mca_adsp_glink_write_prop(
+		adsp_pd_prop_id(data, PD_PROP_CC_TOGGLE), &val, sizeof(val));
 }
 
 static int adsp_protocol_get_cc_toggle(bool *en, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_CC_TOGGLE, en, sizeof(*en));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_CC_TOGGLE), en, sizeof(*en));
 }
 
 static int adsp_pd_protocol_get_snk_src_mode(int *snk_src_mode, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_SNK_SRC_MODE, snk_src_mode,
-					sizeof(*snk_src_mode));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_SNK_SRC_MODE), snk_src_mode,
+		sizeof(*snk_src_mode));
 }
 
 static int adsp_protocol_get_cc_status(bool *status, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_CC_STATUS, status,
-					sizeof(*status));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_CC_STATUS), status,
+		sizeof(*status));
 }
 
 static int adsp_protocol_get_cc_short_vbus(int *cc_short_vbus, void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_CC_SHORT_VBUS, cc_short_vbus,
-					sizeof(*cc_short_vbus));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_CC_SHORT_VBUS), cc_short_vbus,
+		sizeof(*cc_short_vbus));
 }
 
 static int adsp_pd_protocol_get_suspend_support_status(bool *pdsuspendsupported,
 						       void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_SUSPEND_SUPPORT,
-					pdsuspendsupported,
-					sizeof(*pdsuspendsupported));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_SUSPEND_SUPPORT),
+		pdsuspendsupported, sizeof(*pdsuspendsupported));
 }
 
 static int adsp_pd_protocol_get_zimi_cypress_flag(int *zimi_cypress_flag,
 						  void *data)
 {
-	return mca_adsp_glink_read_prop(PD_PROP_ZIMI_CYPRESS, zimi_cypress_flag,
-					sizeof(*zimi_cypress_flag));
+	return mca_adsp_glink_read_prop(
+		adsp_pd_prop_id(data, PD_PROP_ZIMI_CYPRESS), zimi_cypress_flag,
+		sizeof(*zimi_cypress_flag));
 }
 
 static struct protocol_class_pd_ops g_adsp_pd_ops = {
@@ -562,6 +595,8 @@ static int adsp_pd_protocol_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	pd->dev = &pdev->dev;
+	if (of_property_read_bool(pdev->dev.of_node, "mca,pd-prop-v2"))
+		pd->prop_offset = 1;
 	platform_set_drvdata(pdev, pd);
 
 	rc = protocol_class_pd_register_ops(0, &g_adsp_pd_ops, pd);

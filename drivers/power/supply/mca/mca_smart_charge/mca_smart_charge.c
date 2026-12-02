@@ -20,6 +20,7 @@
 #include <linux/kernel.h>
 #include <linux/init.h>
 #include <linux/module.h>
+#include <linux/devm-helpers.h>
 #include <linux/slab.h>
 #include <linux/of.h>
 #include <linux/of_device.h>
@@ -1762,6 +1763,12 @@ static int smart_charge_parse_dt(struct smart_charge_info *info)
 	return 0;
 }
 
+static void smart_charge_clear_global(void *data)
+{
+	if (global_smartchg_info == data)
+		WRITE_ONCE(global_smartchg_info, NULL);
+}
+
 static int smart_charge_probe(struct platform_device *pdev)
 {
 	struct smart_charge_info *info;
@@ -1777,7 +1784,6 @@ static int smart_charge_probe(struct platform_device *pdev)
 
 	info->dev = &pdev->dev;
 	platform_set_drvdata(pdev, info);
-	global_smartchg_info = info;
 	ret = smart_charge_parse_dt(info);
 	if (ret) {
 		mca_log_err("parse dt failed\n");
@@ -1801,11 +1807,20 @@ static int smart_charge_probe(struct platform_device *pdev)
 	mca_event_block_notify_register(MCA_EVENT_TYPE_THERMAL_TEMP,
 					&info->thermal_nb);
 
-	INIT_DELAYED_WORK(&info->smart_charge_work, smart_charge_workfunc);
-	INIT_DELAYED_WORK(&info->smart_sense_chg_work,
-			  smart_charge_sense_chg_workfunc);
-	INIT_DELAYED_WORK(&info->smart_soc_limit_work,
-			  smart_charge_soc_limit_workfunc);
+	ret = devm_delayed_work_autocancel(info->dev, &info->smart_charge_work,
+					   smart_charge_workfunc);
+	if (ret)
+		return ret;
+	ret = devm_delayed_work_autocancel(info->dev,
+					   &info->smart_sense_chg_work,
+					   smart_charge_sense_chg_workfunc);
+	if (ret)
+		return ret;
+	ret = devm_delayed_work_autocancel(info->dev,
+					   &info->smart_soc_limit_work,
+					   smart_charge_soc_limit_workfunc);
+	if (ret)
+		return ret;
 
 	(void)mca_strategy_func_get_status(STRATEGY_FUNC_TYPE_BUCK_CHARGE,
 					   STRATEGY_STATUS_TYPE_ONLINE,
@@ -1849,10 +1864,17 @@ static int smart_charge_probe(struct platform_device *pdev)
 	}
 
 	info->fake_scene = SMART_CHARGE_FAKE_SCENE_DEFAULT;
+	smp_store_release(&global_smartchg_info, info);
+	ret = devm_add_action_or_reset(info->dev, smart_charge_clear_global,
+				       info);
+	if (ret)
+		goto error4;
 
 	mca_log_info("done\n");
 	return 0;
 
+error4:
+	device_destroy(info->smart_charge_class, info->dev_num);
 error3:
 	class_destroy(info->smart_charge_class);
 error2:
